@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import Image from 'next/image'
 import Link from 'next/link'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
@@ -44,7 +43,11 @@ export default function HeldCommentsPage() {
   const handleAction = async (commentId: string, action: 'delete' | 'keep') => {
     setProcessingIds(prev => new Set(prev).add(commentId))
     try {
-      await api.commentAction(commentId, action)
+      if (action === 'delete') {
+        await api.deleteComment(commentId)
+      } else {
+        await api.keepComment(commentId)
+      }
       addToast('success', action === 'delete' ? '댓글이 삭제되었습니다.' : '댓글이 유지되었습니다.')
       setComments(prev => prev.filter(c => c.id !== commentId))
       setTotal(prev => prev - 1)
@@ -71,7 +74,12 @@ export default function HeldCommentsPage() {
     const ids = Array.from(selectedIds)
 
     try {
-      await api.bulkCommentAction(ids, action)
+      if (action === 'delete') {
+        await api.bulkDeleteComments(ids)
+      } else {
+        // Keep comments one by one (no bulk keep API)
+        await Promise.all(ids.map(id => api.keepComment(id)))
+      }
       addToast('success', `${ids.length}개 댓글이 ${action === 'delete' ? '삭제' : '유지'}되었습니다.`)
       setComments(prev => prev.filter(c => !selectedIds.has(c.id)))
       setTotal(prev => prev - ids.length)
@@ -248,40 +256,31 @@ export default function HeldCommentsPage() {
 
                     {/* Content */}
                     <div className="flex-1 min-w-0">
-                      {/* Video info */}
-                      {comment.video && (
-                        <Link
-                          href={`/dashboard/videos/${comment.video_id}`}
-                          className="flex items-center gap-2 mb-3 text-sm text-gray-500 hover:text-cyan transition-colors"
-                        >
-                          {comment.video.thumbnail_url && (
-                            <div className="relative w-10 h-6 rounded overflow-hidden">
-                              <Image
-                                src={comment.video.thumbnail_url}
-                                alt=""
-                                fill
-                                className="object-cover"
-                              />
-                            </div>
-                          )}
-                          <span className="truncate">{comment.video.title}</span>
-                        </Link>
-                      )}
+                      {/* Video link */}
+                      <Link
+                        href={`/dashboard/videos/${comment.video_id}`}
+                        className="flex items-center gap-2 mb-3 text-sm text-gray-500 hover:text-cyan transition-colors"
+                      >
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                        </svg>
+                        <span>영상 보기</span>
+                      </Link>
 
                       {/* Author & Score */}
                       <div className="flex items-center gap-3 mb-2">
                         <span className="font-medium text-white">
                           {comment.author_name}
                         </span>
-                        {comment.ai_score !== undefined && (
-                          <ScoreBadge score={comment.ai_score} />
+                        {comment.deletion_score !== null && comment.deletion_score !== undefined && (
+                          <ScoreBadge score={comment.deletion_score} />
                         )}
                         <Badge variant="warning">보류</Badge>
                       </div>
 
                       {/* Comment text */}
                       <p className="text-gray-300 mb-3 whitespace-pre-wrap">
-                        {comment.text}
+                        {comment.content}
                       </p>
 
                       {/* AI Reason */}
@@ -295,7 +294,7 @@ export default function HeldCommentsPage() {
                       {/* Meta & Actions */}
                       <div className="flex items-center justify-between">
                         <span className="text-xs text-gray-600 font-mono">
-                          {new Date(comment.published_at).toLocaleDateString('ko-KR', {
+                          {new Date(comment.created_at).toLocaleDateString('ko-KR', {
                             year: 'numeric',
                             month: 'short',
                             day: 'numeric',
